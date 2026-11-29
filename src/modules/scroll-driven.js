@@ -35,19 +35,21 @@ const BLOCKS = [
   [0, [0, 1]], [0, [1, 1]], [0, [2, 4, 4, 4]], [0, [3, 6, 6, 6]], [0, [2, 4, 4, 5]], [0, [3, 6, 6, 7]],
   [1, [0, 0]], [1, [1, 2]], [1, [2, 3, 4, 4]], [1, [3, 5, 5, 5]], [1, [3, 7, 7, 7]], [1, [3, 5, 5, 6]],
   [2, [0, 0]], [2, [1, 2]], [2, [2, 3, 4, 4]], [2, [3, 5, 5, 5]], [2, [3, 7, 7, 7]], [2, [3, 5, 5, 6]],
-  [3, [0, 1]], [3, [1, 3, 4, 4]], [3, [2, 5, 5, 5]], [3, [3, 7, 7, 7]], [3, [2, 5, 5, 6]],
+  [3, [0, 1]], [3, [1, 1]], [3, [2, 3, 4, 4]], [3, [3, 5, 5, 5]], [3, [3, 7, 7, 7]], [3, [3, 5, 5, 6]],
 ];
 const EASE = 'sine.inOut';
 const ENTER = { start: 'top 25%' };             // the timeline starts while the photo above is still on screen
 const DOWN = { duration: 510, stagger: 40 };    // 0 → 2: the columns slide in from above and unfold (after the scroll before the pin)
-/* the moves along the rows: from the start of the move, each row's own [delay, duration] — a little different
-   for every row, in no order, so the rows arrive one by one at random; a row moves as a whole, so its blocks
-   never pass each other */
+/* the moves along the rows: every block goes with the bar it builds — the blocks that end up in one column of a
+   letter move as one piece (the same timing, from the same column, so a vertical bar stays whole as it travels).
+   Each target column's own [delay, duration] from the start of the move — different for every column, in no
+   simple order; the further right a column goes, the earlier it sets off, so no block catches up with its
+   neighbour in the row (checked: blocks never pass or overlap each other). */
 const MOVES = [
-  { at: 510, rows: [[60, 560], [0, 620], [110, 520], [30, 600]] },    // 2 → 3: the square slides right into "OM"
-  { at: 0, rows: [[20, 500], [80, 440], [0, 520], [50, 470]] },       // 3 → 4: the M's first column, one place right
-  { at: 0, rows: [[20, 500], [80, 440], [0, 520], [50, 470]] },       // 4 → 5: at the same time, the gaps fill
-];   // 3 → 4 and 4 → 5 run together, row by row, from the moment the "O" is off the screen
+  { at: 510, cols: { 1: [130, 480], 2: [110, 500], 3: [50, 560], 4: [90, 540], 5: [20, 600], 6: [50, 580], 7: [0, 620] } },   // 2 → 3: the square slides right into "OM"
+  { at: 0, cols: { 4: [30, 480] } },                                // 3 → 4: the M's first bar, one place right
+  { at: 0, cols: { 5: [0, 500], 6: [60, 460], 7: [20, 520] } },     // 4 → 5: at the same time, the gaps fill
+];   // 3 → 4 and 4 → 5 run together from the moment the "O" is off the screen
 const WIPE = { duration: 935, ease: 'sine.in' };   // experiment: a white circle grows from the square's centre and covers the stage
 const OM = { at: 0.6, duration: 170, stagger: 40, ease: 'expo.out' };   // O and M rise at 60% of the circle's growth (the site's text reveal), tied to the scroll
 const RINGS_AFTER = 100;   // the rings start right after the O and M are up (as when the circular text came on its own)
@@ -147,13 +149,13 @@ export function initScrollDrivenScroll(scope) {
       tl.fromTo(b.blocks[i], { y: -M }, { y: row * M, duration: pre + DOWN.duration - 3 * DOWN.stagger, ease: EASE, immediateRender: false }, cols[0] * DOWN.stagger);
     });
 
-    /* the moves along the rows (MOVES): right along its row; a whole row moves together, each row with its own
-       timing. 2 → 3 here; the M's moves (3 → 4 → 5) on their own timeline, placed where the "O" is gone */
+    /* the moves along the rows (MOVES): right along its row, with the bar it builds (timing by target column).
+       2 → 3 here; the M's moves (3 → 4 → 5) on their own timeline, placed where the "O" is gone */
     const closeUp = gsap.timeline();
     MOVES.forEach(function(move, n) {
       BLOCKS.forEach(function([row, cols], i) {
         if (cols.length < n + 2 || cols[n] === cols[n + 1]) return;
-        const [delay, duration] = move.rows[row];
+        const [delay, duration] = move.cols[cols[n + 1]];
         (n ? closeUp : tl).fromTo(b.blocks[i], { x: cols[n] * M }, { x: cols[n + 1] * M, duration: duration, ease: EASE, immediateRender: false }, (n ? 0 : pre) + move.at + delay);
       });
     });
