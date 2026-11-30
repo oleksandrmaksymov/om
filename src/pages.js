@@ -87,9 +87,13 @@ export function initPageLayout(container) {
   /* Research: circular text pin needs real page layout (after the transition, scroll at top) */
   addCleanup(initCircularTextScroll(container));
 
-  /* Home: Flip needs real page layout (no 3D transforms) */
-  if (container.querySelector('[data-flip-element]') && window.innerWidth > 991) {
-    addCleanup(initFlipOnScroll(container));
+  /* Home: Flip needs real page layout (no 3D transforms). Desktop only (the big video block is hidden ≤991 in
+     Webflow) — gsap.matchMedia creates it when the screen is ≥992px and reverts it when it gets narrower
+     (GSAP docs), so it follows the width at any moment, not only the width at page load */
+  if (container.querySelector('[data-flip-element]')) {
+    const flipMedia = gsap.matchMedia();
+    flipMedia.add('(min-width: 992px)', () => initFlipOnScroll(container));
+    addCleanup(() => flipMedia.revert());
   }
 
   /* Research: cursor experiment — type field (sticky, cursor rows) + cursor label (text follows the cursor).
