@@ -2,7 +2,8 @@
 
 const splitConfig = {
   lines: { duration: 0.8, stagger: 0.08 },
-  words: { duration: 0.6, stagger: 0.015 },   // per word: a 60-word paragraph takes ~0.9s, like a few lines
+  words: { duration: 0.6, stagger: 0.015, max: 0.8 },   // per word; max: the whole text's stagger never takes longer
+                                                        // (texts up to ~53 words, all headings, keep 0.015 per word)
   chars: { duration: 0.4, stagger: 0.01 }
 };
 
@@ -30,10 +31,14 @@ export function initMaskTextScrollReveal(scope) {
       onSplit: function(instance) {
         gsap.set(heading, { autoAlpha: 1 });
         var config = splitConfig[type];
+        var targets = instance[type];
+        /* a long text (words) shares at most config.max seconds between its words, so a 150-word paragraph
+           comes in as fast as a heading; shorter texts keep their per-word stagger unchanged */
+        var stagger = config.max ? Math.min(config.stagger, config.max / targets.length) : config.stagger;
         var animVars = {
           yPercent: 110,
           duration: config.duration,
-          stagger: config.stagger,
+          stagger: stagger,
           ease: 'expo.out',
         };
 
@@ -51,7 +56,7 @@ export function initMaskTextScrollReveal(scope) {
           };
         }
 
-        return gsap.from(instance[type], animVars);
+        return gsap.from(targets, animVars);
       }
     }));
   });
