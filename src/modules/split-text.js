@@ -2,7 +2,7 @@
 
 const splitConfig = {
   lines: { duration: 0.8, stagger: 0.08 },
-  words: { duration: 0.6, stagger: 0.06 },
+  words: { duration: 0.6, stagger: 0.015 },   // per word: a 60-word paragraph takes ~0.9s, like a few lines
   chars: { duration: 0.4, stagger: 0.01 }
 };
 
@@ -10,14 +10,17 @@ export function initMaskTextScrollReveal(scope) {
   var splits = [];
   scope.querySelectorAll('[data-split]').forEach(function(heading) {
     var type = heading.dataset.splitReveal || 'lines';
+    /* words (TEST, data-split-reveal="words"): split into words only, each in its own mask (SplitText
+       type 'words' + mask 'words', GSAP docs) — no line wrappers, so the browser re-wraps the words itself
+       when the width changes (no wait for a re-split), like creativewebmanual.com */
     var typesToSplit =
       type === 'lines' ? 'lines' :
-      type === 'words' ? 'lines, words' :
+      type === 'words' ? 'words' :
       'lines, words, chars';
 
     splits.push(SplitText.create(heading, {
       type: typesToSplit,
-      mask: 'lines',
+      mask: type === 'words' ? 'words' : 'lines',
       autoSplit: true,
       /* SplitText option (GSAP docs): keep the white space as written. With the default (true) SplitText
          collapses every white space — the non-breaking space (Option+Space) included — into a normal space,
