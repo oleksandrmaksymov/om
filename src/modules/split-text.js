@@ -2,8 +2,7 @@
 
 const splitConfig = {
   lines: { duration: 0.8, stagger: 0.08 },
-  words: { duration: 0.6, stagger: 0.015, max: 0.8 },   // per word; max: the whole text's stagger never takes longer
-                                                        // (texts up to ~53 words, all headings, keep 0.015 per word)
+  words: { duration: 0.6, stagger: 0.06 },
   chars: { duration: 0.4, stagger: 0.01 }
 };
 
@@ -11,17 +10,14 @@ export function initMaskTextScrollReveal(scope) {
   var splits = [];
   scope.querySelectorAll('[data-split]').forEach(function(heading) {
     var type = heading.dataset.splitReveal || 'lines';
-    /* words (TEST, data-split-reveal="words"): split into words only, each in its own mask (SplitText
-       type 'words' + mask 'words', GSAP docs) — no line wrappers, so the browser re-wraps the words itself
-       when the width changes (no wait for a re-split), like creativewebmanual.com */
     var typesToSplit =
       type === 'lines' ? 'lines' :
-      type === 'words' ? 'words' :
+      type === 'words' ? 'lines, words' :
       'lines, words, chars';
 
     splits.push(SplitText.create(heading, {
       type: typesToSplit,
-      mask: type === 'words' ? 'words' : 'lines',
+      mask: 'lines',
       autoSplit: true,
       /* SplitText option (GSAP docs): keep the white space as written. With the default (true) SplitText
          collapses every white space — the non-breaking space (Option+Space) included — into a normal space,
@@ -31,14 +27,10 @@ export function initMaskTextScrollReveal(scope) {
       onSplit: function(instance) {
         gsap.set(heading, { autoAlpha: 1 });
         var config = splitConfig[type];
-        var targets = instance[type];
-        /* a long text (words) shares at most config.max seconds between its words, so a 150-word paragraph
-           comes in as fast as a heading; shorter texts keep their per-word stagger unchanged */
-        var stagger = config.max ? Math.min(config.stagger, config.max / targets.length) : config.stagger;
         var animVars = {
           yPercent: 110,
           duration: config.duration,
-          stagger: stagger,
+          stagger: config.stagger,
           ease: 'expo.out',
         };
 
@@ -56,7 +48,7 @@ export function initMaskTextScrollReveal(scope) {
           };
         }
 
-        return gsap.from(targets, animVars);
+        return gsap.from(instance[type], animVars);
       }
     }));
   });
