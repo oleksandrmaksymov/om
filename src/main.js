@@ -122,14 +122,30 @@ document.addEventListener('DOMContentLoaded', function() {
            same order as afterEnter, so ScrollTrigger's refresh on window load
            doesn't measure them in the middle of the entrance animation. */
         if (loaderTl) {
+          /* Same first-load pattern as without the loader (bymonolog.com): the loader is held on its first
+             frame (pause(0) renders it, so nothing of the page shows), starts two frames later, once the
+             browser has painted and finished the initial work, and runs with GSAP lag smoothing on — if the
+             browser stalls (scripts, WebGL set-up), the loader slows down instead of jumping ahead.
+             lagSmoothing(0) is restored for Lenis after the page has entered. */
+          loaderTl.pause(0);
+          requestAnimationFrame(function() {
+            requestAnimationFrame(function() {
+              gsap.ticker.lagSmoothing(50, 17);
+              loaderTl.play();
+            });
+          });
           loaderTl.call(function() {
             const loaderBg = document.querySelector('[data-load-bg]');
             addCleanup(initMaskTextScrollReveal(next));
             runPageOnceAnimation(next, function(container) {
               resetPage(container);
               initPageLayout(container);
-              lenis.start();
               ScrollTrigger.refresh();
+              /* next tick: the layout work above is smoothed too */
+              gsap.delayedCall(0, function() {
+                gsap.ticker.lagSmoothing(0);
+                lenis.start();
+              });
             }, loaderBg ? loaderBg.offsetHeight : undefined);
           }, null, 'hideContent');
         } else {
