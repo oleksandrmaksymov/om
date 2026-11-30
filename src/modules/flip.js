@@ -56,5 +56,6 @@ export function initFlipOnScroll(scope) {
     clearTimeout(resizeTimer);
     window.removeEventListener("resize", onResize);
     if (tl) tl.kill();
+    window._flipProgress = 0;   // Axion reads it: no flip → back to its start (spin)
   };
 }
