@@ -2,7 +2,6 @@ import { addCleanup } from './core/lifecycle.js';
 import { whenNear } from './core/when-near.js';
 import { initAxion, initAxionCard } from './modules/axion.js';
 import { initLogoRevealLoader } from './modules/loader.js';
-import { initTextFitToWidth } from './modules/text-fit.js';
 import { initHighlightMarkerTextReveal } from './modules/highlight-marker.js';
 import { initCursorMarqueeEffect } from './modules/cursor-marquee.js';
 import { initClock } from './modules/clock.js';
@@ -65,9 +64,6 @@ export function initPageContent(container, isFirstLoad) {
       gsap.set('[data-load-reset]', { autoAlpha: 1 });
     }
   }
-
-  /* Axion page */
-  addCleanup(initTextFitToWidth(container));
 
   /* Shared */
   addCleanup(initHighlightMarkerTextReveal(container));
