@@ -326,6 +326,19 @@ export function gpuSim(kit, maxParticles) {
       publish();
     },
 
+    /* Optional warm-up, so a page can spread the first-frame cost over several frames
+       (web.dev "Optimize long tasks"): upload() sends the parameter textures to the GPU,
+       compile(i) compiles simulation shader i (0..2), one per frame — both otherwise happen inside the first step(). */
+    upload: function() {
+      [tP1, tP2, tTgt, tInit].forEach(function(t) { renderer.initTexture(t); });
+    },
+    compile: function(i) {
+      var keep = quad.material;
+      quad.material = [copyMat, velMat, posMat][i];
+      renderer.compile(quadScene, quadCam);
+      quad.material = keep;
+    },
+
     dispose: function() {
       pos.concat(vel).forEach(function(t) { t.dispose(); });
       [tP1, tP2, tTgt, tInit].forEach(function(t) { t.dispose(); });

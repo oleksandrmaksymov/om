@@ -38,7 +38,7 @@ export function runAxionCase(container) {
 
     var PARTICLE_COUNT = 80000;
     var gravity = 0.03, friction = 0.95, windStrength = 0.005;
-    var MAX_PARTICLES = 120000;
+    var MAX_PARTICLES = PARTICLE_COUNT;   // buffers sized to what is drawn (was 120000 — 1.5× more data to send to the GPU)
     var particleSystem = null;
     var positions, velocities, targetPositions, colors, sizes, alphas;
     var particleCount = 0;
@@ -276,11 +276,9 @@ export function runAxionCase(container) {
       return dust;
     }
 
-    initParticleSystem();
-    var ambientDust = isTouchDevice ? null : createAmbientDust();
+    var ambientDust = null;
 
     var defaultSVG = '<svg width="1900" height="960" viewBox="0 0 1900 960" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M960 0C960 780 1120 940 1900 940V960H0V940C780 940 940 780 940 0H960Z" fill="white"/></svg>';
-    loadSVG(defaultSVG);
 
     var clock = new THREE.Clock();
 
@@ -372,9 +370,33 @@ export function runAxionCase(container) {
       renderer.render(scene, camera);
     }
 
-    animate();
+    /* Build the scene over several frames instead of one long task (~250 ms freeze while scrolling):
+       each heavy step gets its own frame, so the browser keeps scrolling in between
+       (web.dev "Optimize long tasks": break up work and yield to the main thread). */
+    var destroyed = false;
+    function nextFrame() {
+      return new Promise(function(resolve) { requestAnimationFrame(function() { setTimeout(resolve, 0); }); });
+    }
+    (async function build() {
+      await nextFrame(); if (destroyed) return;
+      initParticleSystem();                                     // buffers + GPU simulation setup
+      await nextFrame(); if (destroyed) return;
+      if (sim) sim.upload();                                    // parameter textures → GPU
+      await nextFrame(); if (destroyed) return;
+      for (var k = 0; k < 3; k++) {                             // simulation shaders, one per frame
+        if (sim) sim.compile(k);
+        await nextFrame(); if (destroyed) return;
+      }
+      ambientDust = isTouchDevice ? null : createAmbientDust();
+      await loadSVG(defaultSVG);                                // logo points → particles (first simulation pass)
+      await nextFrame(); if (destroyed) return;
+      renderer.compile(scene, camera);                          // particle + dust shaders
+      await nextFrame(); if (destroyed) return;
+      animate();
+    })();
 
   return function() {
+    destroyed = true;
     cancelAnimationFrame(rafId);
     if (!isTouchDevice) {
       window.removeEventListener('mousemove', onMouseMove);
