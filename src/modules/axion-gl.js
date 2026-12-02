@@ -12,31 +12,29 @@
    Look, count, size and behaviour of the scenes are unchanged.
    ====================================================== */
 
-/* ——— 1. logo points ——— */
+/* ——— 1. logo points + simulation tables ———
+   The per-particle math (logo raster + sampling of 80,000 points, the simulation's parameter tables)
+   is done in a Web Worker, so it never blocks the page (web.dev "Optimize long tasks" →
+   "use web workers"). The three functions below are pure (no outer references): the same code runs
+   in the worker (its source is sent to it) and on the page as the fallback — when Worker or
+   OffscreenCanvas is missing, or the worker reports an error. */
 const pointsCache = new Map();   // key: count + svg text → Promise<Float32Array> (x, y, z, a per point)
+const pointTables = new WeakMap();   // points → { init, tgt } ready for gpuSim.setPoints (made in the worker)
+const simCache = new Map();      // key: side + count → { promise, data: { p1, p2, ref } }
 
-function samplePoints(svgText, count) {
-  var size = 512, cvs = document.createElement('canvas');
-  cvs.width = cvs.height = size;
-  var ctx = cvs.getContext('2d');
-  var doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
-  var svgEl = doc.querySelector('svg');
-  if (!svgEl) return new Float32Array(0);
-  var vbW = parseFloat(svgEl.getAttribute('width') || 512);
-  var vbH = parseFloat(svgEl.getAttribute('height') || 512);
-  var vb = svgEl.getAttribute('viewBox');
-  if (vb) { var p = vb.split(/[\s,]+/); vbW = +p[2]; vbH = +p[3]; }
-  var sc = Math.min(size/vbW, size/vbH)*0.9;
-  var offX = (size-vbW*sc)/2, offY = (size-vbH*sc)/2;
-  ctx.save(); ctx.translate(offX, offY); ctx.scale(sc, sc);
+/* logo shapes (from parseSVG) → raster 512×512 → random points weighted by the raster alpha */
+function rasterSample(ctx, geo, count) {
+  var size = 512;
+  var sc = Math.min(size/geo.w, size/geo.h)*0.9;
+  ctx.save(); ctx.translate((size-geo.w*sc)/2, (size-geo.h*sc)/2); ctx.scale(sc, sc);
   ctx.fillStyle = 'white';
-  doc.querySelectorAll('path,rect,circle').forEach(function(el) {
-    if (el.tagName==='path') { var d=el.getAttribute('d'); if(d) ctx.fill(new Path2D(d)); }
-    else if (el.tagName==='rect') ctx.fillRect(+el.getAttribute('x')||0,+el.getAttribute('y')||0,+el.getAttribute('width')||0,+el.getAttribute('height')||0);
-    else if (el.tagName==='circle') { ctx.beginPath(); ctx.arc(+el.getAttribute('cx')||0,+el.getAttribute('cy')||0,+el.getAttribute('r')||0,0,Math.PI*2); ctx.fill(); }
-  });
+  for (var s = 0; s < geo.shapes.length; s++) {
+    var el = geo.shapes[s];
+    if (el.t === 'path') ctx.fill(new Path2D(el.d));
+    else if (el.t === 'rect') ctx.fillRect(el.x, el.y, el.w, el.h);
+    else { ctx.beginPath(); ctx.arc(el.cx, el.cy, el.r, 0, Math.PI*2); ctx.fill(); }
+  }
   ctx.restore();
-  /* filled pixels and sampled points in typed arrays (no per-point objects) */
   var px = ctx.getImageData(0,0,size,size).data;
   var filled = new Uint32Array(size*size), nFilled = 0;
   for (var j=0;j<size*size;j++) { if(px[j*4+3]>30) filled[nFilled++]=j; }
@@ -52,16 +50,145 @@ function samplePoints(svgText, count) {
   return pts;
 }
 
+/* points → simulation start (target + 40 in y) and target (+ alpha phase i*0.01 mod 2π) textures data */
+function pointTablesOf(pts) {
+  var tau = Math.PI*2, n = pts.length/4, init = new Float32Array(n*4), tgt = new Float32Array(n*4);
+  for (var i = 0; i < n; i++) {
+    var i4 = i*4;
+    init[i4] = pts[i4]; init[i4+1] = pts[i4+1] + 40; init[i4+2] = pts[i4+2];
+    tgt[i4] = pts[i4]; tgt[i4+1] = pts[i4+1]; tgt[i4+2] = pts[i4+2]; tgt[i4+3] = (i*0.01) % tau;
+  }
+  return { init: init, tgt: tgt };
+}
+
+/* static per-index simulation data: hashes exactly as the CPU loop computes them (JS integer math) */
+function simTables(W, maxParticles) {
+  var tau = Math.PI*2, N = W*W;
+  var p1 = new Float32Array(N*4), p2 = new Float32Array(N*4), ref = new Float32Array(maxParticles*2);
+  for (var i = 0; i < N; i++) {
+    var seed = i*1.37, i4 = i*4;
+    p1[i4] = seed % tau; p1[i4+1] = (seed*0.7) % tau; p1[i4+2] = (seed*2.3) % tau; p1[i4+3] = (seed*1.5) % tau;
+    p2[i4] = (seed*1.1) % tau;
+    p2[i4+1] = ((i*2654435761)&0xFFFF)/65535;   // ps
+    p2[i4+2] = ((i*48271)&0xFFFF)/65535;        // rs (also the second mouse scatter hash)
+    p2[i4+3] = ((i*16807)&0xFFFF)/65535;        // ds
+    if (i < maxParticles) { ref[i*2] = ((i % W) + 0.5) / W; ref[i*2+1] = (Math.floor(i / W) + 0.5) / W; }
+  }
+  return { p1: p1, p2: p2, ref: ref };
+}
+
+/* the worker: the pure functions above + a message handler; results are transferred, not copied */
+const WORKER_SRC = 'var R=' + rasterSample + ',P=' + pointTablesOf + ',S=' + simTables + ';' +
+  'self.onmessage=function(e){var m=e.data,o={id:m.id},t=[];try{' +
+  'if(m.geo){o.pts=R(new OffscreenCanvas(512,512).getContext("2d"),m.geo,m.count);t.push(o.pts.buffer);' +
+  'if(o.pts.length){var q=P(o.pts);o.init=q.init;o.tgt=q.tgt;t.push(q.init.buffer,q.tgt.buffer);}}' +
+  'if(m.W){var s=S(m.W,m.count);o.p1=s.p1;o.p2=s.p2;o.ref=s.ref;t.push(s.p1.buffer,s.p2.buffer,s.ref.buffer);}' +
+  '}catch(x){o.error=String(x);t=[];}self.postMessage(o,t);};';
+
+let worker = null;   // null: not created yet · false: not available → page fallback
+const jobs = new Map();
+let nextJob = 1;
+
+function workerJob(msg) {
+  if (worker === null) {
+    try {
+      if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') throw new Error('no worker');
+      worker = new Worker(URL.createObjectURL(new Blob([WORKER_SRC], { type: 'text/javascript' })));
+      worker.onmessage = function(e) {
+        var j = jobs.get(e.data.id);
+        if (!j) return;
+        jobs.delete(e.data.id);
+        if (e.data.error) j.reject(new Error(e.data.error)); else j.resolve(e.data);
+      };
+      worker.onerror = function(e) {   // worker could not start → everything falls back to the page
+        if (e && e.preventDefault) e.preventDefault();
+        worker = false;
+        jobs.forEach(function(j) { j.reject(new Error('worker error')); });
+        jobs.clear();
+      };
+    } catch (e) { worker = false; }
+  }
+  if (!worker) return Promise.reject(new Error('no worker'));
+  return new Promise(function(resolve, reject) {
+    var id = nextJob++;
+    jobs.set(id, { resolve: resolve, reject: reject });
+    msg.id = id;
+    worker.postMessage(msg);
+  });
+}
+
+/* svg text → { w, h, shapes } on the page (DOMParser is not available in workers) */
+function parseSVG(svgText) {
+  var doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
+  var svgEl = doc.querySelector('svg');
+  if (!svgEl) return null;
+  var w = parseFloat(svgEl.getAttribute('width') || 512);
+  var h = parseFloat(svgEl.getAttribute('height') || 512);
+  var vb = svgEl.getAttribute('viewBox');
+  if (vb) { var p = vb.split(/[\s,]+/); w = +p[2]; h = +p[3]; }
+  var shapes = [];
+  doc.querySelectorAll('path,rect,circle').forEach(function(el) {
+    var a = function(n) { return +el.getAttribute(n) || 0; };
+    if (el.tagName === 'path') { var d = el.getAttribute('d'); if (d) shapes.push({ t: 'path', d: d }); }
+    else if (el.tagName === 'rect') shapes.push({ t: 'rect', x: a('x'), y: a('y'), w: a('width'), h: a('height') });
+    else if (el.tagName === 'circle') shapes.push({ t: 'circle', cx: a('cx'), cy: a('cy'), r: a('r') });
+  });
+  return { w: w, h: h, shapes: shapes };
+}
+
+function sampleOnPage(geo, count) {
+  try {
+    var cvs = document.createElement('canvas');
+    cvs.width = cvs.height = 512;
+    return rasterSample(cvs.getContext('2d'), geo, count);
+  } catch (e) { console.error(e); return new Float32Array(0); }
+}
+
 export function sampleSVGPoints(svgText, count) {
   var key = count + '|' + svgText;
-  if (!pointsCache.has(key)) {
-    var pts;
-    try { pts = samplePoints(svgText, count); } catch (e) { console.error(e); pts = new Float32Array(0); }
-    if (!pts.length) return Promise.resolve(pts);
-    if (pointsCache.size >= 4) pointsCache.delete(pointsCache.keys().next().value);   // only the site's logos + a few dropped ones
-    pointsCache.set(key, Promise.resolve(pts));
+  var hit = pointsCache.get(key);
+  if (hit) return hit;
+  var geo = null;
+  try { geo = parseSVG(svgText); } catch (e) { console.error(e); }
+  if (!geo) return Promise.resolve(new Float32Array(0));
+  var promise = workerJob({ geo: geo, count: count }).then(function(d) {
+    if (d.pts.length) pointTables.set(d.pts, { init: d.init, tgt: d.tgt });
+    return d.pts;
+  }, function() {
+    return sampleOnPage(geo, count);
+  }).then(function(pts) {
+    if (!pts.length && pointsCache.get(key) === promise) pointsCache.delete(key);   // empty results are not kept
+    return pts;
+  });
+  if (pointsCache.size >= 4) pointsCache.delete(pointsCache.keys().next().value);   // only the site's logos + a few dropped ones
+  pointsCache.set(key, promise);
+  return promise;
+}
+
+/* Optional: a page awaits it before gpuSim(), so the simulation tables are made in the worker;
+   without it gpuSim() makes them on the page (as before). */
+export function prepareSim(maxParticles) {
+  var W = Math.ceil(Math.sqrt(maxParticles)), key = W + '|' + maxParticles;
+  var entry = simCache.get(key);
+  if (!entry) {
+    entry = { data: null };
+    entry.promise = workerJob({ W: W, count: maxParticles }).then(function(d) {
+      return { p1: d.p1, p2: d.p2, ref: d.ref };
+    }, function() {
+      return simTables(W, maxParticles);
+    }).then(function(t) { entry.data = t; return t; });
+    simCache.set(key, entry);
   }
-  return pointsCache.get(key);
+  return entry.promise;
+}
+
+/* for gpuSim (also in axion-gl-next.js): tables made in advance, or now on the page */
+export function simTablesFor(W, maxParticles) {
+  var entry = simCache.get(W + '|' + maxParticles);
+  return entry && entry.data ? entry.data : simTables(W, maxParticles);
+}
+export function pointTablesFor(pts) {
+  return pointTables.get(pts) || pointTablesOf(pts);
 }
 
 /* ——— 2. renderer + materials per variant ——— */
@@ -126,7 +253,6 @@ function disposeKit(kit) {
    null and the variant keeps its CPU loop. Kept in the kit (reused between pages).
    ====================================================== */
 const SIM_GRAVITY = 0.03, SIM_FRICTION = 0.95, SIM_WIND = 0.005;   // = the variants' constants
-const TAU = Math.PI * 2;
 
 const SIM_VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
@@ -236,17 +362,8 @@ export function gpuSim(kit, maxParticles) {
   };
   var pos = [rt(), rt()], vel = [rt(), rt()], cur = 0;
 
-  /* static per-index data: hashes exactly as the CPU loop computes them (JS integer math) */
-  var p1 = new Float32Array(N * 4), p2 = new Float32Array(N * 4), ref = new Float32Array(maxParticles * 2);
-  for (var i = 0; i < N; i++) {
-    var seed = i * 1.37, i4 = i * 4;
-    p1[i4] = seed % TAU; p1[i4+1] = (seed*0.7) % TAU; p1[i4+2] = (seed*2.3) % TAU; p1[i4+3] = (seed*1.5) % TAU;
-    p2[i4] = (seed*1.1) % TAU;
-    p2[i4+1] = ((i*2654435761)&0xFFFF)/65535;   // ps
-    p2[i4+2] = ((i*48271)&0xFFFF)/65535;        // rs (also the second mouse scatter hash)
-    p2[i4+3] = ((i*16807)&0xFFFF)/65535;        // ds
-    if (i < maxParticles) { ref[i*2] = ((i % W) + 0.5) / W; ref[i*2+1] = (Math.floor(i / W) + 0.5) / W; }
-  }
+  /* static per-index data (made in the worker when the page awaited prepareSim) */
+  var tables = simTablesFor(W, maxParticles), p1 = tables.p1, p2 = tables.p2, ref = tables.ref;
   var tP1 = floatTexture(p1, W), tP2 = floatTexture(p2, W);
   var tgtData = new Float32Array(N * 4), tTgt = floatTexture(tgtData, W);
   var initData = new Float32Array(N * 4), tInit = floatTexture(initData, W);
@@ -290,13 +407,9 @@ export function gpuSim(kit, maxParticles) {
 
     /* new logo points (x, y, z, a per point): start at target + 40 in y, velocity 0 (as applyPointsToParticles) */
     setPoints: function(pts, count) {
+      var t = pointTablesFor(pts);   // made in the worker together with the points
       initData.fill(0); tgtData.fill(0);
-      for (var i = 0; i < count; i++) {
-        var i4 = i * 4;
-        initData[i4] = pts[i4]; initData[i4+1] = pts[i4+1] + 40; initData[i4+2] = pts[i4+2];
-        tgtData[i4] = pts[i4]; tgtData[i4+1] = pts[i4+1]; tgtData[i4+2] = pts[i4+2];
-        tgtData[i4+3] = (i * 0.01) % TAU;
-      }
+      initData.set(t.init.subarray(0, count * 4)); tgtData.set(t.tgt.subarray(0, count * 4));
       tInit.needsUpdate = true; tTgt.needsUpdate = true;
       var prev = renderer.getRenderTarget();
       cur = 0;

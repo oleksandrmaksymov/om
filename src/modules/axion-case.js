@@ -1,5 +1,5 @@
 import { lastPointer } from '../core/pointer.js';
-import { sampleSVGPoints, acquireGL, releaseGL, gpuSim } from './axion-gl.js';
+import { sampleSVGPoints, acquireGL, releaseGL, gpuSim, prepareSim } from './axion-gl.js';
 /* ======================================================
    AXION CASE PAGE — Axion 3D (Three.js), standalone variant
    Desktop: interactive (drag + cursor repulsion) right away.
@@ -378,6 +378,10 @@ export function runAxionCase(container) {
       return new Promise(function(resolve) { requestAnimationFrame(function() { setTimeout(resolve, 0); }); });
     }
     (async function build() {
+      await Promise.all([                                       // heavy per-particle math in a worker (axion-gl.js)
+        prepareSim(MAX_PARTICLES),
+        sampleSVGPoints(defaultSVG, Math.min(MAX_PARTICLES, PARTICLE_COUNT))
+      ]);
       await nextFrame(); if (destroyed) return;
       initParticleSystem();                                     // buffers + GPU simulation setup
       await nextFrame(); if (destroyed) return;
