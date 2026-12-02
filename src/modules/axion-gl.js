@@ -182,7 +182,7 @@ export function prepareSim(maxParticles) {
   return entry.promise;
 }
 
-/* for gpuSim (also in axion-gl-next.js): tables made in advance, or now on the page */
+/* for gpuSim: tables made in advance, or now on the page */
 export function simTablesFor(W, maxParticles) {
   var entry = simCache.get(W + '|' + maxParticles);
   return entry && entry.data ? entry.data : simTables(W, maxParticles);

@@ -3,13 +3,9 @@ import { sampleSVGPoints, acquireGL, releaseGL, gpuSim } from './axion-gl.js';
 import { loadScript } from '../core/load-script.js';
 import { whenNear } from '../core/when-near.js';
 import { runAxionCase } from './axion-case.js';
-import { runAxionCaseNext, setThree } from './axion-case-next.js';
 import { runAxionCard } from './axion-card.js';
 /* ———— Axion 3D (Three.js) ———— */
 export const THREE_SRC = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
-/* TEST SWITCH (remove after the choice): /axion?axion=next shows the alternative case variant on three.js r160
-   (axion-case-next.js), loaded as an ES module — the site's r128 is not touched. */
-const THREE_NEXT_SRC = 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js';
 
 export function initAxion(scope) {
   const container = scope.querySelector('#logo-canvas-container');
@@ -23,14 +19,7 @@ export function initAxion(scope) {
   function create() {
     let destroyed = false;
     let cleanup = null;
-    if (!isHome && new URLSearchParams(location.search).get('axion') === 'next') {
-      var nextSrc = THREE_NEXT_SRC;
-      import(nextSrc).then(function(T) {
-        if (destroyed) return;
-        setThree(T);
-        cleanup = runAxionCaseNext(container, T);
-      });
-    } else loadScript(THREE_SRC).then(function() {
+    loadScript(THREE_SRC).then(function() {
       if (destroyed) return;
       cleanup = isHome ? runAxion(container) : runAxionCase(container);
     });
