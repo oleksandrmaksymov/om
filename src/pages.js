@@ -18,7 +18,6 @@ import { initTextRings } from './modules/text-rings.js';
 import { initTypeField } from './modules/type-field.js';
 import { initCursorLabel } from './modules/cursor-label.js';
 import { initScrambleHover } from './modules/scramble-hover.js';
-import { initRecHold } from './modules/rec-snap.js';
 
 
 /* ======================================================
@@ -89,12 +88,7 @@ export function initPageLayout(container) {
      (GSAP docs), so it follows the width at any moment, not only the width at page load */
   if (container.querySelector('[data-flip-element]')) {
     const flipMedia = gsap.matchMedia();
-    flipMedia.add('(min-width: 992px)', () => {
-      const flipCleanup = initFlipOnScroll(container);
-      /* Recording mode only (window.OM_REC): hold at the full-width Axion block */
-      const recCleanup = initRecHold(container);
-      return () => { if (flipCleanup) flipCleanup(); if (recCleanup) recCleanup(); };
-    });
+    flipMedia.add('(min-width: 992px)', () => initFlipOnScroll(container));
     addCleanup(() => flipMedia.revert());
   }
 
