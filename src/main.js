@@ -14,6 +14,7 @@ import { initClock } from './modules/clock.js';
 import { initPageContent, initPageLayout } from './pages.js';
 import { initMaskTextScrollReveal } from './modules/split-text.js';
 import barbaPrefetch from '@barba/prefetch';
+import { initDebugScroll } from './debug/debug-scroll.js';   // TEMPORARY: ?debug=scroll only — remove after the Viewport bug
 /* Active page transition — swap the file to switch:
    './transitions/parallax.js', './transitions/curved-wipe.js' or './transitions/crossfade.js' */
 import { runPageOnceAnimation, runPageLeaveAnimation, runPageEnterAnimation } from './transitions/parallax.js';
@@ -83,6 +84,8 @@ const pageTransition = {
 };
 
 document.addEventListener('DOMContentLoaded', function() {
+  initDebugScroll(lenis);   // TEMPORARY: does nothing without ?debug=scroll
+
   /* Barba Prefetch (official plugin): when the browser is idle, the HTML of internal links that are
      on screen is fetched into Barba's cache (again after every page change) → a click starts the
      transition at once instead of waiting for the server. HTML only — images, videos and scripts of
