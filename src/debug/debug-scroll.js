@@ -17,13 +17,14 @@ export function initDebugScroll(lenis) {
   ['scrollTo', 'scroll'].forEach(function(name) {
     const orig = window[name].bind(window);
     window[name] = function(a, b) {
+      const args = arguments;   // pass the call on exactly as made (object or x,y form)
       const y = typeof a === 'object' && a ? a.top : b;
       jsScrolls++;
       const stack = (new Error().stack || '').split('\n')[2] || '';
       const from = /lenis/i.test(stack) ? 'lenis' : (stack.match(/app\.js[^)]*/) || ['other'])[0].slice(-14);
-      lastJs = Math.round(y) + ' (' + from + ')';
-      if (from !== 'lenis') add('JS ' + name + ' → ' + Math.round(y) + ' ' + from);
-      return orig(a, b);
+      lastJs = (y == null ? '-' : Math.round(y)) + ' (' + from + ')';
+      if (from !== 'lenis') add('JS ' + name + ' → ' + (y == null ? '-' : Math.round(y)) + ' ' + from + ' | ' + stack.trim().slice(0, 60));
+      return orig.apply(window, args);
     };
   });
 
