@@ -1,3 +1,4 @@
+import { isPageLeaving } from '../core/lifecycle.js';
 /* ———— Flip.fit scroll-scaling animation ———— */
 export function initFlipOnScroll(scope) {
   let wrapperElements = scope.querySelectorAll("[data-flip-element='wrapper']");
@@ -46,7 +47,12 @@ export function initFlipOnScroll(scope) {
   let resizeTimer;
   const onResize = function () {
     clearTimeout(resizeTimer);
+    /* The page is leaving (transition running): keep the block exactly as it is. Rebuilding here
+       cleared the target (clearProps) and the block snapped back to its small size mid-transition —
+       a resize then comes from a phone's address bar, rotation or a screen recorder. */
+    if (isPageLeaving()) return;
     resizeTimer = setTimeout(function () {
+      if (isPageLeaving()) return;
       flipTimeline();
     }, 100);
   };

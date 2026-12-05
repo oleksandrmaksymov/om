@@ -208,7 +208,11 @@ export function acquireGL(variant, width, height) {
     };
   }
   var r = kit.renderer;
-  r.setPixelRatio(Math.min(devicePixelRatio, 2));
+  /* Fixed drawing resolution (2× the 1920×1080 size): particle size is set in drawing-buffer pixels,
+     so with the screen's own pixel ratio a 1× screen (non-Retina monitor, some recorders) drew every
+     particle 2× bigger relative to the picture → additive blending turned the logo white.
+     The same buffer on every screen = the same look everywhere (as on a Retina Mac). */
+  r.setPixelRatio(2);
   r.setSize(width, height, false);
   r.setClearColor(0x000000, 1);
   r.toneMapping = THREE.ACESFilmicToneMapping;
