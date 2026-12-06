@@ -34,8 +34,10 @@ export function runPageLeaveAnimation(current) {
     ease: PAGE_EASE,
   }, 0);
 
-  tl.fromTo(current, { y: '0vh' }, {
-    y: '-25vh',
+  /* Starts from where the page was scrolled to (main.js beforeLeave shifts it by the scroll) */
+  const startY = gsap.getProperty(current, 'y');
+  tl.fromTo(current, { y: startY }, {
+    y: startY - window.innerHeight * 0.25,
     duration: DURATION,
     ease: PAGE_EASE,
   }, 0);

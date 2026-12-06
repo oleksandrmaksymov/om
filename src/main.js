@@ -39,10 +39,19 @@ const pageTransition = {
 
   /* Open mobile menu: links close now, the curtain stays up and closes
      in enter() together with the page (same timeline start, duration, ease) */
-  beforeLeave() {
+  beforeLeave(data) {
     menuWasOpen = closeMobileMenu({ keepCurtain: true });
     lenis.stop();
     if (!destroyPrevPage) destroyPrevPage = detachPage();
+    /* Barba docs: the scroll is ours to reset on a page change. Done at the start (GSAP forum pattern):
+       the old page is shifted by the scroll amount and the scroll goes to 0 at once — the old page no
+       longer depends on the scroll, so nothing that scrolls the window mid-transition (e.g. the Viewport
+       recorder's scrollTo(0)) moves it. Its scroll animations stop where they are first —
+       ST.kill(false) doesn't revert them (GSAP docs), so Flip/Axion don't play back to the start. */
+    ScrollTrigger.getAll().forEach(function(t) { t.kill(false); });
+    gsap.set(data.current.container, { y: -window.scrollY });
+    window.scrollTo(0, 0);
+    lenis.scrollTo(0, { immediate: true, force: true });
   },
 
   beforeEnter(data) {
