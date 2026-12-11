@@ -5,11 +5,9 @@
    First-screen videos start right away, as before: the new page enters from one screen below
    (page transition), which is still inside that margin, so they load and play during the transition.
    Videos hidden with display:none (is--desktop-only / is--mobile-only) never play.
-   Bunny player videos ([data-bunny-player-init]) are skipped — the player has its own in-view logic.
    Returns a cleanup (Barba page leave). */
 export function playVideos(scope) {
-  const videos = [...scope.querySelectorAll('video[autoplay]')]
-    .filter((v) => !v.closest('[data-bunny-player-init]'));
+  const videos = [...scope.querySelectorAll('video[autoplay]')];
   if (!videos.length) return;
 
   const play = (v) => {
